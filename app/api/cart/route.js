@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
-import { updateCartSchema, addToCartSchema } from '@/lib/validations/cart';
+import { updateCartSchema, addToCartSchema, removeFromCartSchema } from '@/lib/validations/cart';
 import { rateLimit, createRateLimitResponse } from '@/lib/middleware/rateLimit';
 import { withErrorHandler, APIError } from '@/lib/middleware/errorHandler';
 
@@ -362,13 +362,8 @@ export const DELETE = withErrorHandler(async (request) => {
     throw new APIError('Unauthorized', 401);
   }
 
-  // Read productId from request body instead of URL params
-  const body = await request.json();
-  const { productId } = body;
-
-  if (!productId) {
-    throw new APIError('Product ID is required', 400);
-  }
+  // Validate body via shared schema (matches POST/PUT pattern)
+  const { productId } = removeFromCartSchema.parse(await request.json());
 
   // Get current cart
   const user = await prisma.user.findUnique({
