@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
+import { cancelOrderSchema } from '@/lib/validations/order';
 import { withErrorHandler, APIError } from '@/lib/middleware/errorHandler';
 import { rateLimit } from '@/lib/middleware/rateLimit';
 
@@ -21,12 +22,7 @@ export const POST = withErrorHandler(async (request) => {
     throw new APIError('Unauthorized', 401);
   }
 
-  const body = await request.json();
-  const { orderId, reason } = body;
-
-  if (!orderId) {
-    throw new APIError('Order ID is required', 400);
-  }
+  const { orderId, reason } = cancelOrderSchema.parse(await request.json());
 
   // Get user from database
   const user = await prisma.user.findUnique({
