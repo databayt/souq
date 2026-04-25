@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
+import { z } from 'zod';
 import prisma from '@/lib/prisma';
+import { updateOrderStatusSchema } from '@/lib/validations/order';
 
 // PUT - Update order status
 export async function PUT(request, { params }) {
   try {
     const { userId } = await auth();
     const { id } = await params;
-    const body = await request.json();
-    const { status } = body;
 
     if (!userId) {
       return NextResponse.json(
@@ -17,25 +17,22 @@ export async function PUT(request, { params }) {
       );
     }
 
-    if (!status) {
-      return NextResponse.json(
-        { success: false, error: 'Status is required' },
-        { status: 400 }
-      );
+    let status;
+    try {
+      ({ status } = updateOrderStatusSchema.parse(await request.json()));
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid input', details: err.flatten().fieldErrors },
+          { status: 400 }
+        );
+      }
+      throw err;
     }
-
-    // Validate status value
-    const validStatuses = ['ORDER_PLACED', 'PROCESSING', 'SHIPPED', 'DELIVERED'];
-    if (!validStatuses.includes(status)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Invalid status value',
-          validStatuses
-        },
-        { status: 400 }
-      );
-    }
+    // CANCELLED is a valid value but not transitionable here — the dedicated
+    // /api/orders/cancel route handles cancellation with stock-restore logic.
+    // The transition map below rejects anything that doesn't lead from the
+    // current status, so passing CANCELLED still 400s naturally.
 
     // Get order and check ownership
     const order = await prisma.order.findFirst({
