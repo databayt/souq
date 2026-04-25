@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import prisma from '@/lib/prisma';
+import { addressSchema } from '@/lib/validations/address';
+import { z } from 'zod';
 
 // GET all addresses for authenticated user
 export async function GET(request) {
@@ -60,50 +62,19 @@ export async function POST(request) {
       );
     }
 
-    const body = await request.json();
-    const { name, email, street, city, state, zip, country, phone, setAsDefault } = body;
-
-    // Validation
-    if (!name || !email || !street || !city || !state || !zip || !country || !phone) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Missing required fields',
-          required: ['name', 'email', 'street', 'city', 'state', 'zip', 'country', 'phone']
-        },
-        { status: 400 }
-      );
+    let validated;
+    try {
+      validated = addressSchema.parse(await request.json());
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid input', details: err.flatten().fieldErrors },
+          { status: 400 }
+        );
+      }
+      throw err;
     }
-
-    // Email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Invalid email format'
-        },
-        { status: 400 }
-      );
-    }
-
-    // Phone validation (basic)
-    const phoneRegex = /^[\+]?[(]?[0-9]{3}[)]?[-\s\.]?[0-9]{3}[-\s\.]?[0-9]{4,6}$/;
-    if (!phoneRegex.test(phone.replace(/\s/g, ''))) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Invalid phone number format'
-        },
-        { status: 400 }
-      );
-    }
-
-    // If this should be the default address, unset other defaults first
-    if (setAsDefault) {
-      // Since our schema doesn't have an isDefault field, we'll need to handle this differently
-      // For now, we'll just create the address
-    }
+    const { name, email, street, city, state, zip, country, phone, setAsDefault } = validated;
 
     // Get or create user
     let user = await prisma.user.findUnique({
