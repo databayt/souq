@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
+import { z } from 'zod';
 import prisma from '@/lib/prisma';
+import { createCouponSchema } from '@/lib/validations/coupon';
 
 // Middleware to check if user is admin
 async function isAdmin(userId) {
@@ -126,20 +128,19 @@ export async function POST(request) {
       );
     }
 
-    const body = await request.json();
-    const { code, description, discount, forNewUser, isPublic, expiresAt, minOrderAmount } = body;
-
-    // Validation
-    if (!code || !description || discount === undefined || expiresAt === undefined) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Missing required fields',
-          required: ['code', 'description', 'discount', 'expiresAt']
-        },
-        { status: 400 }
-      );
+    let validated;
+    try {
+      validated = createCouponSchema.parse(await request.json());
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid input', details: err.flatten().fieldErrors },
+          { status: 400 }
+        );
+      }
+      throw err;
     }
+    const { code, description, discount, forNewUser, isPublic, expiresAt } = validated;
 
     // Check if coupon code already exists
     const existingCoupon = await prisma.coupon.findUnique({
@@ -161,10 +162,10 @@ export async function POST(request) {
       data: {
         code: code.toUpperCase(),
         description,
-        discount: parseFloat(discount),
-        forNewUser: forNewUser || false,
-        isPublic: isPublic !== false, // Default true
-        expiresAt: new Date(expiresAt)
+        discount,
+        forNewUser,
+        isPublic,
+        expiresAt
       }
     });
 
